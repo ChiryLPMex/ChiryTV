@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gR+Kk4Bq+7AG0/c4irmHqnHDQS1fYMDdcaO3a/Tou2k=' 'sha256-sEOk7wsLD1g3nzkBVOw3zyDn7G9VQQyxwQdoa0gxzcQ=' 'sha256-VQUrBS4v21hmyo/KFDs8VNiwaAZ/oshlT2QCfKcCGxw=' 'sha256-/ra/JkXhtrpWXVZVoikb4dArf2eXObzfxFj6nWvfyi8=' 'sha256-CXXD0+ccRhpXcTOYGJRFkH/RroEWPTEb4zLe/ras54M=' https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js https://www.gstatic.com chrome-extension:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src https: http: https://legazplayandroid.xyz:8443; worker-src blob:; frame-src https://www.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gR+Kk4Bq+7AG0/c4irmHqnHDQS1fYMDdcaO3a/Tou2k=' 'sha256-sEOk7wsLD1g3nzkBVOw3zyDn7G9VQQyxwQdoa0gxzcQ=' 'sha256-7HAbn9GO2i1nyLohOUUzjgblpl9OtwEI59YM9Ib3rDE=' 'sha256-/ra/JkXhtrpWXVZVoikb4dArf2eXObzfxFj6nWvfyi8=' 'sha256-CXXD0+ccRhpXcTOYGJRFkH/RroEWPTEb4zLe/ras54M=' https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js https://www.gstatic.com chrome-extension:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src https: http: https://legazplayandroid.xyz:8443; worker-src blob:; frame-src https://www.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <style id="antiframe">html{visibility:hidden}</style>
 <script id="sec-boot">
 (function(){
@@ -40,6 +40,11 @@
   try { if (ui === 'tv' && localStorage.getItem('chiry_xl') === null) localStorage.setItem('chiry_xl', '1'); } catch (e) {}
 })();
 </script>
+<style>
+.apkbox{margin:18px 0 6px;padding-top:16px;border-top:1px solid rgba(255,255,255,.12);text-align:center}
+.apkbox p{margin:0 0 10px;font-size:14px;opacity:.8}
+.apkbtn{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;box-sizing:border-box;width:100%}
+</style>
 <meta name="theme-color" content="#070a08">
 <title>ChiryTV</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -691,6 +696,10 @@ body.sheet-on{overflow:hidden}
     <label class="chk"><input id="remember" type="checkbox" checked> Mantener mi sesión en este dispositivo</label>
     <p id="btnLoginP" style="margin:0"><button id="btnLogin" class="btn red">Entrar</button></p>
     <p id="loginMsg" class="msg"></p>
+    <div class="apkbox">
+      <p>¿Usas Android? Instala la app de ChiryTV</p>
+      <a id="btnApk" class="btn red apkbtn" href="ChiryTV.apk" download="ChiryTV.apk">⬇ Descargar app Android (APK)</a>
+    </div>
     <button id="btnMode" type="button" class="linkbtn">Cambiar modo (PC / Celular / TV)</button>
   </section>
 
@@ -1019,8 +1028,28 @@ function destroyTs(){ if (tsPlayer) { try { tsPlayer.destroy(); } catch (e) {} t
 function tryTs(){
   if (!window.mpegts || !mpegts.getFeatureList().mseLivePlayback || !cur || tsPlayer) return false;
   if (hls) { hls.destroy(); hls = null; }
-  tsPlayer = mpegts.createPlayer({ type: 'mse', isLive: true, url: cur.url.replace(/\.m3u8.*$/, '.ts') });
+  var c0 = cur;
+  tsPlayer = mpegts.createPlayer({ type: 'mse', isLive: true, url: cur.url.replace(/\.m3u8.*$/, '.ts') }, { enableWorker: false, liveBufferLatencyChasing: true });
+  tsPlayer.on(mpegts.Events.ERROR, function(t, dt){ if (cur === c0) liveFail(c0.title, 'ts ' + (dt || t || '')); });
   tsPlayer.attachMediaElement($('video')); tsPlayer.load(); tsPlayer.play(); return true;
+}
+/* Respaldo nativo: el propio <video> carga la lista .m3u8 (no necesita CORS, igual que las películas) */
+function tryNative(){
+  if (!cur || cur.native) return false;
+  var v = $('video'), c0 = cur; c0.native = true;
+  if (hls) { hls.destroy(); hls = null; }
+  destroyTs();
+  v.onerror = function(){ if (cur === c0) liveFail(c0.title, 'nativo'); };
+  v.src = c0.url; v.play().catch(function(){});
+  return true;
+}
+/* Canal en vivo: HLS (hls.js) -> TS directo (mpegts.js) -> nativo; si todo falla, mensaje con el motivo */
+function liveFail(title, why){
+  if (!cur || !cur.live) { setNow(title + ' (no se pudo reproducir este canal)'); return; }
+  cur.fb = (cur.fb || 0) + 1;
+  if (cur.fb === 1 && tryTs()) return;
+  if (tryNative()) return;
+  setNow(title + ' (no se pudo reproducir este canal' + (why ? ': ' + why : '') + ')');
 }
 function clearNext(){ clearInterval(nextT); nextT = null; $('nextEp').classList.add('hide'); }
 $('video').addEventListener('ended', function(){
@@ -1456,6 +1485,7 @@ function playUrl(url, title, live, it, opts){
   ns._it = live ? it : null; ns.classList.toggle('hide', !live); refreshStars();
   var resume = opts.resume || 0;
   if (hls) { hls.destroy(); hls = null; }
+  v.onerror = null;
   destroyTs(); clearNext();
   resetTracks();
   var useHls = live || opts.hlsMode, src = url;
@@ -1471,12 +1501,12 @@ function playUrl(url, title, live, it, opts){
   v.defaultPlaybackRate = live ? 1 : spd;
   if (cst) { /* se está transmitiendo: no se carga localmente para no gastar otra conexión */ }
   else if (useHls && window.Hls && Hls.isSupported()) {
-    hls = new Hls(); hls.loadSource(src); hls.attachMedia(v);
+    hls = new Hls({ enableWorker: true, lowLatencyMode: false, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 2, fragLoadingMaxRetry: 3 }); hls.loadSource(src); hls.attachMedia(v);
     hls.on(Hls.Events.MANIFEST_PARSED, refreshTracks);
     hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, refreshTracks);
     hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, refreshTracks);
     hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, refreshTracks);
-    hls.on(Hls.Events.ERROR, function(ev, d){ if (d.fatal) { if (live && tryTs()) return; setNow(title + (live ? ' (no se pudo reproducir este canal)' : ' (el servidor no ofrece este contenido en HLS)')); } });
+    hls.on(Hls.Events.ERROR, function(ev, d){ if (d.fatal) { if (live) { liveFail(title, (d.details || d.type || '') + (d.response && d.response.code ? ' ' + d.response.code : '')); return; } setNow(title + ' (el servidor no ofrece este contenido en HLS)'); } });
   } else { v.src = src; }
   if (resume) v.addEventListener('loadedmetadata', function f(){ v.removeEventListener('loadedmetadata', f); try { v.currentTime = resume; } catch (e) {} });
   if (!live && opts.subs) loadPanelSubs(opts.subs);
